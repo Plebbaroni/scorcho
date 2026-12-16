@@ -67,7 +67,7 @@ The API is stateless: sessions, data and jobs live in Postgres, files behind the
 
 **Structure of `crates/api`**
 
-- `main.rs`: config from env (`envy`), `tracing` subscriber (JSON logs), Postgres pool, storage, router, graceful shutdown on SIGTERM.
+- `main.rs`: config from env (`envy`), `tracing` subscriber (JSON logs, or readable lines with `SCORCHO_LOG_FORMAT=pretty` for local development), Postgres pool, storage, router, graceful shutdown on SIGTERM.
 - `state.rs`: `AppState { db: PgPool, store: Arc<dyn ObjectStore>, cfg: Arc<Config> }`, cloned into every handler.
 - `routes/`: one module per resource (`auth`, `projects`, `tracks`, `versions`, `comments`, `branches`, `media`, later `tracklists`, `links`). `media` is its own router so it can later be lifted out into a streaming service unchanged.
 - `error.rs`: one `ApiError` enum (`thiserror`) implementing `IntoResponse` with a JSON body `{ code, message }`; no `unwrap` in handlers.
