@@ -1,8 +1,6 @@
 set dotenv-load
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
-export SCORCHO_LOG_FORMAT := env("SCORCHO_LOG_FORMAT", "pretty")
-
 compose := "docker compose -f deploy/compose.dev.yaml"
 
 default:
@@ -19,7 +17,7 @@ web-deps:
 # Postgres, then API, worker and web (Ctrl-C stops all three)
 dev: db web-deps
     trap 'kill 0' EXIT; \
-    cargo run -p scorcho-api & \
+    SCORCHO_LOG_FORMAT="${SCORCHO_LOG_FORMAT:-pretty}" cargo run -p scorcho-api & \
     cargo run -p scorcho-worker & \
     (cd web && npm run dev) & \
     wait

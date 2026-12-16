@@ -24,6 +24,7 @@ fn default_bind() -> SocketAddr {
 
 impl Config {
     pub fn from_env() -> Result<Self, envy::Error> {
-        envy::prefixed("SCORCHO_").from_env()
+        envy::prefixed("SCORCHO_")
+            .from_iter(std::env::vars().filter(|(_, value)| !value.is_empty()))
     }
 }
