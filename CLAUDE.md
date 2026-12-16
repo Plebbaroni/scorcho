@@ -63,8 +63,9 @@ just openapi      # regenerate web/src/api/schema.ts from the API's OpenAPI spec
 3. Write or update tests that prove the "Done when". Integration tests use `#[sqlx::test]`.
 4. Commit often on the issue branch: after each completed subtask, and before any design decision or risky change, so every step can be reviewed or rolled back on its own. Each commit should build and pass `just check`.
 5. Run `just check` and `just test`. Paste the relevant output in your summary — don't claim a pass you didn't see.
-6. PR description: what changed, how it was verified, anything Jared should look at closely (auth, migrations, `unsafe`, new deps).
-7. Mark the issue "In progress"/"Done" in `docs/issues.md` as part of the PR.
+6. Run the `reviewer` agent on the branch diff and resolve its findings before marking anything Done or offering a PR. Reviewing your own (or a subagent's) diff does not count.
+7. PR description: what changed, how it was verified, anything Jared should look at closely (auth, migrations, `unsafe`, new deps).
+8. Mark the issue "In progress"/"Done" in `docs/issues.md` as part of the PR.
 
 ## Domain words
 
