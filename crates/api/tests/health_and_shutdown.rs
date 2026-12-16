@@ -76,7 +76,7 @@ impl Server {
             match self.logs.recv_timeout(TIMEOUT) {
                 Ok(line) => {
                     let event = parse_log(&line)?;
-                    let message = event["fields"]["message"].as_str().ok_or("no message")?;
+                    let message = event["fields"]["message"].as_str().unwrap_or(&line);
                     messages.push(message.to_owned());
                 }
                 Err(RecvTimeoutError::Disconnected) => return Ok(messages),
