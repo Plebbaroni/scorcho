@@ -129,6 +129,7 @@ fn unfinished_request_does_not_hold_shutdown_past_5_s() -> TestResult {
     let (status, elapsed) = server.terminate()?;
     assert!(status.success(), "{status}");
     assert!(elapsed < TIMEOUT, "took {elapsed:?}");
-    server.wait_for("shutdown complete")?;
+    server.wait_for("requests still open after grace period, exiting")?;
+    server.wait_for("shutdown forced, open requests dropped")?;
     Ok(())
 }

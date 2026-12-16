@@ -28,7 +28,11 @@ async fn health() -> Json<Health> {
 }
 
 fn init_tracing(format: LogFormat) {
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    let filter = std::env::var("RUST_LOG")
+        .ok()
+        .filter(|value| !value.is_empty())
+        .and_then(|value| EnvFilter::try_new(value).ok())
+        .unwrap_or_else(|| EnvFilter::new("info"));
     let builder = tracing_subscriber::fmt().with_env_filter(filter);
     match format {
         LogFormat::Json => builder.json().init(),
@@ -60,7 +64,12 @@ impl Signals {
     }
 }
 
-async fn run(config: Config) -> anyhow::Result<()> {
+enum Shutdown {
+    Drained,
+    Forced,
+}
+
+async fn run(config: Config) -> anyhow::Result<Shutdown> {
     let mut signals = Signals::install()?;
 
     let app = Router::new().route("/health", get(health)).layer(
@@ -84,20 +93,20 @@ async fn run(config: Config) -> anyhow::Result<()> {
     tokio::pin!(server);
 
     tokio::select! {
-        res = &mut server => return res.context("serve"),
+        res = &mut server => return res.context("serve").map(|()| Shutdown::Drained),
         name = signals.next() => info!(signal = name, "shutting down"),
     }
     let _ = stop.send(());
 
     tokio::select! {
-        res = &mut server => res.context("serve"),
+        res = &mut server => res.context("serve").map(|()| Shutdown::Drained),
         () = tokio::time::sleep(SHUTDOWN_GRACE) => {
             warn!(grace_secs = SHUTDOWN_GRACE.as_secs(), "requests still open after grace period, exiting");
-            Ok(())
+            Ok(Shutdown::Forced)
         }
         name = signals.next() => {
             warn!(signal = name, "second signal, exiting without waiting");
-            Ok(())
+            Ok(Shutdown::Forced)
         }
     }
 }
@@ -115,8 +124,12 @@ async fn main() -> ExitCode {
     init_tracing(config.log_format);
 
     match run(config).await {
-        Ok(()) => {
+        Ok(Shutdown::Drained) => {
             info!("shutdown complete");
+            ExitCode::SUCCESS
+        }
+        Ok(Shutdown::Forced) => {
+            warn!("shutdown forced, open requests dropped");
             ExitCode::SUCCESS
         }
         Err(err) => {
