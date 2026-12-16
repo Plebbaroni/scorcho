@@ -1,0 +1,17 @@
+/target
+/data
+.env
+.env.local
+web/.env.local
+web/node_modules
+web/.next
+.claude/worktrees/
+.claude/settings.local.json
+.DS_Store
+# audio never enters the repo; tests generate their own
+*.wav
+*.flac
+*.m4a
+*.mp3
+*.aif
+*.aiff
