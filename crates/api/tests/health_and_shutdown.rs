@@ -11,6 +11,10 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 
+fn parse_log(line: &str) -> TestResult<Value> {
+    serde_json::from_str(line).map_err(|err| format!("non-JSON log line {line:?}: {err}").into())
+}
+
 /// The running binary; killed on drop so a failed assertion never leaks it.
 struct Server {
     child: Child,
@@ -58,9 +62,25 @@ impl Server {
                     return Err(format!("exited before `{message}` log").into());
                 }
             };
-            let event: Value = serde_json::from_str(&line)?;
+            let event = parse_log(&line)?;
             if event["fields"]["message"] == message {
                 return Ok(event);
+            }
+        }
+    }
+
+    /// After exit: every remaining log message, failing on any non-JSON line.
+    fn remaining_messages(&self) -> TestResult<Vec<String>> {
+        let mut messages = Vec::new();
+        loop {
+            match self.logs.recv_timeout(TIMEOUT) {
+                Ok(line) => {
+                    let event = parse_log(&line)?;
+                    let message = event["fields"]["message"].as_str().ok_or("no message")?;
+                    messages.push(message.to_owned());
+                }
+                Err(RecvTimeoutError::Disconnected) => return Ok(messages),
+                Err(RecvTimeoutError::Timeout) => return Err("stdout not closed after exit".into()),
             }
         }
     }
@@ -114,7 +134,12 @@ fn health_ok_then_sigterm_exits_cleanly_with_json_logs() -> TestResult {
 
     let (status, _) = server.terminate()?;
     assert!(status.success(), "{status}");
-    server.wait_for("shutdown complete")?;
+    let messages = server.remaining_messages()?;
+    assert_eq!(
+        messages.last().map(String::as_str),
+        Some("shutdown complete"),
+        "{messages:?}"
+    );
     Ok(())
 }
 
@@ -129,7 +154,17 @@ fn unfinished_request_does_not_hold_shutdown_past_5_s() -> TestResult {
     let (status, elapsed) = server.terminate()?;
     assert!(status.success(), "{status}");
     assert!(elapsed < TIMEOUT, "took {elapsed:?}");
-    server.wait_for("requests still open after grace period, exiting")?;
-    server.wait_for("shutdown forced, open requests dropped")?;
+    let messages = server.remaining_messages()?;
+    assert!(
+        messages
+            .iter()
+            .any(|m| m == "requests still open after grace period, exiting"),
+        "{messages:?}"
+    );
+    assert_eq!(
+        messages.last().map(String::as_str),
+        Some("shutdown forced, open requests dropped"),
+        "{messages:?}"
+    );
     Ok(())
 }
