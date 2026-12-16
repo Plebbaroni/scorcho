@@ -1,6 +1,8 @@
 set dotenv-load
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
+export SCORCHO_LOG_FORMAT := env("SCORCHO_LOG_FORMAT", "pretty")
+
 compose := "docker compose -f deploy/compose.dev.yaml"
 
 default:
