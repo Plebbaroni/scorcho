@@ -1,0 +1,13 @@
+[package]
+name = "scorcho-worker"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "scorcho-worker"
+path = "src/main.rs"
+
+[lints]
+workspace = true

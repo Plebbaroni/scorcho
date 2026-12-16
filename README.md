@@ -38,8 +38,6 @@ just test
 just check   # format, lint and type checks; CI runs the same
 ```
 
-(The `justfile` lands with issue #1.)
-
 This project is built with Claude Code as a pair programmer under explicit rules: see [`CLAUDE.md`](CLAUDE.md). The codec in `crates/codec` is written by hand.
 
 ## Licence
