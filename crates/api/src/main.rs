@@ -8,8 +8,8 @@ use tokio::{
     net::TcpListener,
     signal::unix::{SignalKind, signal},
 };
-use tower_http::trace::TraceLayer;
-use tracing::info;
+use tower_http::trace::{DefaultMakeSpan, DefaultOnResponse, TraceLayer};
+use tracing::{Level, info};
 use tracing_subscriber::EnvFilter;
 
 #[derive(Serialize)]
@@ -47,9 +47,11 @@ async fn main() -> anyhow::Result<()> {
     let config = Config::from_env().context("load config from SCORCHO_* env")?;
     init_tracing(config.log_format);
 
-    let app = Router::new()
-        .route("/health", get(health))
-        .layer(TraceLayer::new_for_http());
+    let app = Router::new().route("/health", get(health)).layer(
+        TraceLayer::new_for_http()
+            .make_span_with(DefaultMakeSpan::new().level(Level::INFO))
+            .on_response(DefaultOnResponse::new().level(Level::INFO)),
+    );
 
     let listener = TcpListener::bind(config.bind)
         .await
