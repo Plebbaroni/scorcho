@@ -1,16 +1,22 @@
 mod config;
 
+use std::{io::IsTerminal, process::ExitCode, time::Duration};
+
 use anyhow::Context;
 use axum::{Json, Router, routing::get};
 use config::{Config, LogFormat};
 use serde::Serialize;
 use tokio::{
     net::TcpListener,
-    signal::unix::{SignalKind, signal},
+    signal::unix::{Signal, SignalKind, signal},
+    sync::oneshot,
 };
 use tower_http::trace::{DefaultMakeSpan, DefaultOnResponse, TraceLayer};
-use tracing::{Level, info};
+use tracing::{Level, error, info, warn};
 use tracing_subscriber::EnvFilter;
+
+/// Kept under the M0 spec's 5 s shutdown budget.
+const SHUTDOWN_GRACE: Duration = Duration::from_secs(4);
 
 #[derive(Serialize)]
 struct Health {
@@ -26,26 +32,36 @@ fn init_tracing(format: LogFormat) {
     let builder = tracing_subscriber::fmt().with_env_filter(filter);
     match format {
         LogFormat::Json => builder.json().init(),
-        LogFormat::Pretty => builder.compact().init(),
+        LogFormat::Pretty => builder
+            .compact()
+            .with_ansi(std::io::stdout().is_terminal())
+            .init(),
     }
 }
 
-async fn shutdown_signal() -> anyhow::Result<()> {
-    let mut term = signal(SignalKind::terminate()).context("install SIGTERM handler")?;
-    tokio::select! {
-        _ = term.recv() => info!("received SIGTERM, shutting down"),
-        res = tokio::signal::ctrl_c() => {
-            res.context("listen for Ctrl-C")?;
-            info!("received Ctrl-C, shutting down");
+struct Signals {
+    term: Signal,
+    int: Signal,
+}
+
+impl Signals {
+    fn install() -> anyhow::Result<Self> {
+        Ok(Self {
+            term: signal(SignalKind::terminate()).context("install SIGTERM handler")?,
+            int: signal(SignalKind::interrupt()).context("install SIGINT handler")?,
+        })
+    }
+
+    async fn next(&mut self) -> &'static str {
+        tokio::select! {
+            _ = self.term.recv() => "SIGTERM",
+            _ = self.int.recv() => "SIGINT",
         }
     }
-    Ok(())
 }
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
-    let config = Config::from_env().context("load config from SCORCHO_* env")?;
-    init_tracing(config.log_format);
+async fn run(config: Config) -> anyhow::Result<()> {
+    let mut signals = Signals::install()?;
 
     let app = Router::new().route("/health", get(health)).layer(
         TraceLayer::new_for_http()
@@ -55,19 +71,57 @@ async fn main() -> anyhow::Result<()> {
 
     let listener = TcpListener::bind(config.bind)
         .await
-        .with_context(|| format!("bind {}", config.bind))?;
+        .with_context(|| format!("bind SCORCHO_BIND={}", config.bind))?;
     let addr = listener.local_addr().context("read bound address")?;
     info!(addr = %addr, "listening");
 
-    axum::serve(listener, app)
+    let (stop, stopped) = oneshot::channel::<()>();
+    let server = axum::serve(listener, app)
         .with_graceful_shutdown(async {
-            if let Err(err) = shutdown_signal().await {
-                tracing::error!(error = %err, "signal handling failed, shutting down");
-            }
+            let _ = stopped.await;
         })
-        .await
-        .context("serve")?;
+        .into_future();
+    tokio::pin!(server);
 
-    info!("shutdown complete");
-    Ok(())
+    tokio::select! {
+        res = &mut server => return res.context("serve"),
+        name = signals.next() => info!(signal = name, "shutting down"),
+    }
+    let _ = stop.send(());
+
+    tokio::select! {
+        res = &mut server => res.context("serve"),
+        () = tokio::time::sleep(SHUTDOWN_GRACE) => {
+            warn!(grace_secs = SHUTDOWN_GRACE.as_secs(), "requests still open after grace period, exiting");
+            Ok(())
+        }
+        name = signals.next() => {
+            warn!(signal = name, "second signal, exiting without waiting");
+            Ok(())
+        }
+    }
+}
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    let config = match Config::from_env() {
+        Ok(config) => config,
+        Err(err) => {
+            init_tracing(LogFormat::Json);
+            error!(error = format!("{err:#}"), "invalid SCORCHO_* config");
+            return ExitCode::FAILURE;
+        }
+    };
+    init_tracing(config.log_format);
+
+    match run(config).await {
+        Ok(()) => {
+            info!("shutdown complete");
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            error!(error = format!("{err:#}"), "fatal");
+            ExitCode::FAILURE
+        }
+    }
 }
