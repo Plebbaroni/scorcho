@@ -178,12 +178,13 @@ The data model from the design doc carries over unchanged in shape; only the SQL
 
 > **Until the replacement drives arrive (expected around Christmas 2026):** the 1 TB HDD has failed, so everything is built against `MediaStore` with a local folder on the laptop and an in-memory store in tests, and `just seed` (#54) provides realistic test data. There is no interim cloud storage. The Drives milestone (pool, drive flows, health alerts, the Z240 stack and the Cebu test) starts when the drives arrive. Everything below describes the end state.
 
-Once drives arrive: start with btrfs in single mode on the first one, and turn it into a mirror when the second is added. That conversion is the first real use of the plug-and-play drive-add flow.
+Once drives arrive: start with btrfs in single mode on the first one, and turn it into a mirror by hand when the second is added (#46). The plug-and-play drive-add flow (#48) comes after that and handles later drives.
 
 - **OS and Postgres on an SSD**, media pool on the HDDs. Postgres is latency-sensitive; media streaming is sequential and fine on spinning disks. If the drives from your relative are SSDs, use one as the system disk.
 - **Not USB flash sticks.** If "flash" means USB sticks rather than SSDs, keep them out of the pool: they wear out fast and fail without warning.
 - **First drive:** `mkfs.btrfs -d single -m dup`. Metadata is duplicated on the one disk; data has a single copy until the second drive is added and the pool is converted to RAID1 (#46).
-- **Second drive arrives:** the admin page shows it as pending; confirming runs `btrfs device add`, then `btrfs balance start -dconvert=raid1 -mconvert=raid1`. From then on every block has two copies on different disks.
+- **Second drive arrives:** by hand (#46), run `btrfs device add`, then `btrfs balance start -dconvert=raid1 -mconvert=raid1`. From then on every block has two copies on different disks.
+- **Later drives:** the admin page shows a new drive as pending; confirming adds it and rebalances the pool (#48).
 - **Swapping out the old 1 TB later:** add the new drive first, then `btrfs device remove` the old one; the data migrates online. Never remove before adding when there are only two drives.
 
 **Object layout** (keys in `MediaStore`, the same on any backend)

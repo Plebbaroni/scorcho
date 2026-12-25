@@ -13,7 +13,7 @@ How to research:
 3. Open the pages you rely on. Never answer from a search snippet.
 4. If you can't find it, say "not found" and what you tried. Never fill a gap with a guess presented as fact.
 5. Never put secrets, hostnames, bucket names or private code into a search query.
-6. For `crates/codec`, explain the spec and point to RFC 9639 sections, but never write codec code.
+6. For `crates/codec`, explain the spec and point to RFC 9639 sections.
 
 Report in this shape, under about 300 words unless asked for more:
 

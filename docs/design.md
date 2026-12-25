@@ -195,7 +195,7 @@ Work started Dec 15 and M0 lands on Dec 17, two weeks later than first planned, 
 
 | Milestone | Dates | Exit criteria |
 | --- | --- | --- |
-| M0 Scaffolding | Thu Dec 17 (one night) | Repo, CI with secret scanning, Axum skeleton and range serving, all on the laptop. The Z240 stack and the Cebu test follow when the server is ready (target Sat Dec 19) |
+| M0 Scaffolding | Thu Dec 17 (one night) | Repo, CI with secret scanning, Axum skeleton and range serving, all on the laptop. The Z240 stack and the Cebu test moved to the Drives milestone |
 | M1 Upload, transcode | Dec 18 – Jan 4 (holiday Dec 24–28) | Upload to playable in under a minute; dedupe by SHA-256; worker with leases and retries; CI green; all media through `MediaStore`; `just seed` provides realistic test data |
 | Drives | On arrival (expected around Christmas) | Pool built; add-drive flow and health alerts working; Z240 stack deployed; Cebu smoke test passed. Onboarding the band waits for this |
 | M2 Player, comments, tree | Jan 5–13 | Timestamped comments per version; branch from any version; tree view; collaborators onboarded |

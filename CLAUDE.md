@@ -38,7 +38,7 @@ just test         # cargo test (needs Postgres from `just dev` or `just db`) + w
 just check        # fmt --check, clippy -D warnings, tsc, eslint — run before saying you're done
 just sqlx-prepare # regenerate .sqlx/ after changing any query! macro
 just openapi      # regenerate web/src/api/schema.ts from the API's OpenAPI spec
-just seed         # fresh DB + generated audio, projects, version tree, comments (lands with #54)
+just seed         # fill an empty DB with generated audio, projects, version tree, comments; --reset rebuilds it (lands with #54)
 ```
 
 (Issue #1 creates the justfile with `dev`, `db`, `test`, `check`, `fmt`; `sqlx-prepare` and `openapi` arrive with the issues that need them. Until a target exists, use the underlying cargo/npm commands.)
