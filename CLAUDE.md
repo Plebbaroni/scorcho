@@ -8,6 +8,7 @@ Stack: Rust (Axum API + separate encoding worker), Postgres (data + job queue), 
 
 | You're about to... | Read |
 | --- | --- |
+| Start a session | `docs/status.md`: current state, loose ends, recent decisions |
 | Start any issue | `docs/issues.md` (find the issue, its milestone and "Done when"), then `docs/specs/<milestone>.md` if it exists |
 | Touch the API, worker, DB, storage, frontend or deploy | The matching section of `docs/implementation.md` |
 | Touch anything in `web/` (layout, styling, components, interactions) | `docs/frontend.md`, and the screenshots in `docs/ui/` |
@@ -19,10 +20,10 @@ The docs are the source of truth. If code and docs disagree, stop and ask which 
 ## Repo map
 
 ```
-crates/core/     domain types, sqlx queries, ObjectStore wrapper, JobQueue trait + Postgres impl
+crates/core/     domain types, sqlx queries, `MediaStore` (thin wrapper over `object_store`), JobQueue trait + Postgres impl
 crates/api/      bin scorcho-api (Axum). Depends on core. Never on worker.
 crates/worker/   bin scorcho-worker. Depends on core. Never on api.
-crates/codec/    WAV + FLAC. HAND-WRITTEN BY JARED. See rule 1.
+crates/codec/    WAV + FLAC against RFC 9639. See rule 1 and crates/codec/CLAUDE.md.
 migrations/      sqlx migrations, plain SQL
 web/             Next.js App Router, TypeScript, Tailwind, shadcn/ui
 deploy/          compose.yaml, compose.dev.yaml, Caddyfile, storage helpers
@@ -37,16 +38,17 @@ just test         # cargo test (needs Postgres from `just dev` or `just db`) + w
 just check        # fmt --check, clippy -D warnings, tsc, eslint — run before saying you're done
 just sqlx-prepare # regenerate .sqlx/ after changing any query! macro
 just openapi      # regenerate web/src/api/schema.ts from the API's OpenAPI spec
+just seed         # fill an empty DB with generated audio, projects, version tree, comments; --reset rebuilds it (lands with #54)
 ```
 
 (Issue #1 creates the justfile with `dev`, `db`, `test`, `check`, `fmt`; `sqlx-prepare` and `openapi` arrive with the issues that need them. Until a target exists, use the underlying cargo/npm commands.)
 
 ## Hard rules
 
-1. **Never write or edit code in `crates/codec/src/`.** Jared writes the codec by hand. You may write tests, fixtures and benchmarks in `crates/codec/tests/`, `crates/codec/benches/` and `crates/codec/fuzz/`, and review his code when asked. If a task seems to need a codec change, stop and say so.
+1. **The codec is held to the spec and the reference tools.** Changes in `crates/codec/` must keep the round-trip and cross-check suites passing (see `crates/codec/CLAUDE.md`), cite the RFC 9639 section behind each format decision, and come with a short plain-English explanation of the maths in the PR so Jared can follow and defend it.
 2. **Migrations:** never edit a migration that is already on `main`; add a new one. Show Jared every new migration before running it against anything but a test database.
 3. **`api` and `worker` never depend on each other.** Shared code goes in `core`.
-4. **All file access goes through the storage wrapper in `core`** (`object_store`), keyed by content hash. No `std::fs` paths to media in `api` or `worker`.
+4. **All file access goes through `MediaStore` in `core`** (a thin wrapper over `object_store`), keyed by content hash. Tests use its in-memory backend. No `std::fs` paths to media in `api` or `worker`.
 5. **No `unwrap`/`expect` in request handlers or the worker loop.** Use `ApiError` (`thiserror`) in the API and `anyhow` with context in the worker.
 6. **Queries use `sqlx::query!` / `query_as!`** and `.sqlx/` is committed. Run `just sqlx-prepare` after changing queries.
 7. **Authorization is checked in the query:** every read of project data joins through `project_members` for the current user.

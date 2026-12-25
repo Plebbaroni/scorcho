@@ -10,7 +10,7 @@ Self-hosted audio collaboration for a band split between Sydney and Cebu. Upload
 - **Timestamped comments** scoped to a specific version, SoundCloud-style.
 - **Streaming that works across countries:** uploads are transcoded to AAC and served with HTTP range requests, so playback starts in seconds without downloading the master.
 - **Tracklists** for EPs and LPs, with prefetching and gapless joins between tracks.
-- **A hand-written FLAC encoder and decoder** in Rust for lossless listening, bit-exact against the reference implementation.
+- **A from-scratch FLAC encoder and decoder** in Rust for lossless listening, bit-exact against the reference implementation.
 - **Private share links** for listeners outside the band.
 
 ## Stack
@@ -38,7 +38,7 @@ just test
 just check   # format, lint and type checks; CI runs the same
 ```
 
-This project is built with Claude Code as a pair programmer under explicit rules: see [`CLAUDE.md`](CLAUDE.md). The codec in `crates/codec` is written by hand.
+This project is built with Claude Code as a pair programmer under explicit rules: see [`CLAUDE.md`](CLAUDE.md).
 
 ## Licence
 

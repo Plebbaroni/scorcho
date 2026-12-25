@@ -17,7 +17,7 @@ Postgres is the backbone: it holds the data and the job queue, so the API and th
 | Reverse proxy | Caddy | Routes `/api/*` and `/media/*` to Axum, everything else to Next; automatic HTTPS for the tailnet name |
 | Auth | Invite-only accounts, Argon2id passwords, session cookies stored in Postgres | Works for collaborators now and share-link viewers later; the API stays stateless |
 | Network | Tailscale; nothing public until M6 | Smallest attack surface while building |
-| Storage | `object_store` crate: local filesystem on a btrfs pool now, R2 later | The app never knows about disks |
+| Storage | `MediaStore` in `core`, a thin hash-keyed wrapper over the `object_store` crate: a local folder in development, `InMemory` in tests, the btrfs pool on the Z240 | The app never knows about disks; storage is swapped or mocked in one place |
 | Backups | restic for media, WAL-G (continuous WAL archiving) for Postgres, both to R2 | Point-in-time recovery for the database |
 | API types | `utoipa` generates OpenAPI from Axum; `openapi-typescript` generates the Next.js client | One source of truth; CI fails if they drift |
 
@@ -32,7 +32,7 @@ scorcho/
     core/                 # domain types, db queries (sqlx), storage trait, job queue lib
     api/                  # bin: scorcho-api (Axum)
     worker/               # bin: scorcho-worker
-    codec/                # WAV + FLAC, no deps on the other crates (hand-written)
+    codec/                # WAV + FLAC, no deps on the other crates
   migrations/             # sqlx migrations, hand-written SQL
   web/                    # Next.js App Router, TypeScript
   deploy/
@@ -68,7 +68,7 @@ The API is stateless: sessions, data and jobs live in Postgres, files behind the
 **Structure of `crates/api`**
 
 - `main.rs`: config from env (`envy`), `tracing` subscriber (JSON logs, or readable lines with `SCORCHO_LOG_FORMAT=pretty` for local development), Postgres pool, storage, router, graceful shutdown on SIGTERM.
-- `state.rs`: `AppState { db: PgPool, store: Arc<dyn ObjectStore>, cfg: Arc<Config> }`, cloned into every handler.
+- `state.rs`: `AppState { db: PgPool, media: MediaStore, cfg: Arc<Config> }`, cloned into every handler.
 - `routes/`: one module per resource (`auth`, `projects`, `tracks`, `versions`, `comments`, `branches`, `media`, later `tracklists`, `links`). `media` is its own router so it can later be lifted out into a streaming service unchanged.
 - `error.rs`: one `ApiError` enum (`thiserror`) implementing `IntoResponse` with a JSON body `{ code, message }`; no `unwrap` in handlers.
 - `auth.rs`: a `CurrentUser` extractor that reads the session cookie and loads the user, so authorization is a type in the handler signature.
@@ -176,17 +176,18 @@ The data model from the design doc carries over unchanged in shape; only the SQL
 
 ## Storage on the Z240
 
-> **Until the replacement drives arrive (Dec 2026):** the 1 TB HDD has failed, so media uses R2 as the primary store (`SCORCHO_STORAGE=r2`, issue #50) and Postgres plus scratch files live on the system disk. The drive tooling is developed against loopback fake drives (#51). On arrival: build the pool (#46), copy everything down from R2 and flip the primary (#53), then start restic (#35). Everything below describes the end state.
+> **Until the replacement drives arrive (expected around Christmas 2026):** the 1 TB HDD has failed, so everything is built against `MediaStore` with a local folder on the laptop and an in-memory store in tests, and `just seed` (#54) provides realistic test data. There is no interim cloud storage. The Drives milestone (pool, drive flows, health alerts, the Z240 stack and the Cebu test) starts when the drives arrive. Everything below describes the end state.
 
-Once drives arrive: start with btrfs in single mode on the first one, and turn it into a mirror when the second is added. That conversion is the first real use of the plug-and-play drive-add flow.
+Once drives arrive: start with btrfs in single mode on the first one, and turn it into a mirror by hand when the second is added (#46). The plug-and-play drive-add flow (#48) comes after that and handles later drives.
 
 - **OS and Postgres on an SSD**, media pool on the HDDs. Postgres is latency-sensitive; media streaming is sequential and fine on spinning disks. If the drives from your relative are SSDs, use one as the system disk.
 - **Not USB flash sticks.** If "flash" means USB sticks rather than SSDs, keep them out of the pool: they wear out fast and fail without warning.
-- **First drive:** `mkfs.btrfs -d single -m dup`. Metadata is duplicated on the one disk; data has a single copy, so R2 stays the off-site copy via restic (#35) from that day.
-- **Second drive arrives:** the admin page shows it as pending; confirming runs `btrfs device add`, then `btrfs balance start -dconvert=raid1 -mconvert=raid1`. From then on every block has two copies on different disks.
+- **First drive:** `mkfs.btrfs -d single -m dup`. Metadata is duplicated on the one disk; data has a single copy until the second drive is added and the pool is converted to RAID1 (#46).
+- **Second drive arrives:** by hand (#46), run `btrfs device add`, then `btrfs balance start -dconvert=raid1 -mconvert=raid1`. From then on every block has two copies on different disks.
+- **Later drives:** the admin page shows a new drive as pending; confirming adds it and rebalances the pool (#48).
 - **Swapping out the old 1 TB later:** add the new drive first, then `btrfs device remove` the old one; the data migrates online. Never remove before adding when there are only two drives.
 
-**Object layout** (keys in the `object_store`, the same on disk and in R2)
+**Object layout** (keys in `MediaStore`, the same on any backend)
 
 ```text
 masters/ab/cd/<sha256>.wav
@@ -231,7 +232,7 @@ Next.js renders pages and handles navigation; Axum owns all data and media. The 
 
 `crates/codec` is pure Rust with no dependencies on the rest of the workspace, so it can be tested, fuzzed and benchmarked on its own, and published later if you want.
 
-**One change to the plan:** the WAV parser moves from M3 to M1 (issue 22), because uploads need it to validate files and read their duration. It is half a day and still hand-written; the FLAC parts stay in M3.
+**One change to the plan:** the WAV parser moves from M3 to M1 (issue 22), because uploads need it to validate files and read their duration. It is half a day; the FLAC parts stay in M3.
 
 ```text
 crates/codec/src/
@@ -311,14 +312,16 @@ The last row is why `core` exposes a `JobQueue` trait from day one, even though 
 
 ## First days, day by day
 
-Tonight (Thu Dec 17) is scaffolding on the laptop only; nothing is deployed. The Z240 joins once it's ready (target Sat Dec 19). By Mon Dec 21, a friend in Cebu uploads a WAV from the browser and plays back the AAC stream, with media stored in R2 because the Z240's data drives haven't arrived.
+M0 is mostly done (#1 and #2 merged). Until the drives arrive, everything runs on the laptop against `MediaStore` and seeded data.
 
-| Day | Z240 and ops | Backend | Frontend |
+| Day | Backend | Frontend | Other |
 | --- | --- | --- | --- |
-| Thu Dec 17 (tonight, M0) | Nothing; laptop only | Repo scaffold, CI and gitleaks (#1), Axum skeleton (#2), range serving (#3); ADRs (#5, yours) | Next.js scaffold with a placeholder page |
-| Fri Dec 18 | Get the Z240 ready; diagnose the dead HDD (#52) | Migrations (#6, yours); `core` with storage interface (#45) and R2 backend (#50); auth (#12) | Login against the local API; project and track pages (#14) |
-| Sat Dec 19 | Compose stack on the Z240 (#13); WAL-G to R2 (#36); Cebu smoke test (#4) | WAV parser (#22, yours); streaming upload with hashing (#7), version create plus job enqueue (#8) | Upload with a progress bar |
-| Sun Dec 20 | Deploy script; first deploy of real images | `scorcho-worker`: claim loop, leases, `transcode_aac`, `peaks` (#9, #10); SSE status (#11) | Live version status; plain `<audio>` playback |
-| Mon Dec 21 | Cebu test of the full flow: upload, transcode, play from R2 | Fixes from the test; fake-drive harness (#51) if time | wavesurfer.js waveform from peaks (#15) |
+| Thu Dec 17 | Range serving (#3) | Placeholder page (from #1) | ADRs (#5, yours); diagnose the dead HDD (#52) |
+| Fri Dec 18 | Migrations (#6, yours); `MediaStore` (#45); auth (#12) | Login; project and track pages (#14) | |
+| Sat Dec 19 | Seed command (#54); WAV parser (#22); streaming upload (#7) and version create plus job enqueue (#8) | Upload with a progress bar | |
+| Sun Dec 20 | `scorcho-worker`: claims, leases, `transcode_aac`, `peaks` (#9, #10); SSE status (#11) | Live version status; plain `<audio>` playback | |
+| Mon Dec 21 | Fixes from an end-to-end run on the laptop: upload, transcode, play | wavesurfer.js waveform from peaks (#15) | |
 
-Cut lines if it slips: the waveform (plain `<audio>` is enough for the Cebu test), SSE (polling works), and the fake-drive harness (nothing user-facing depends on it). If the Z240 isn't ready by Saturday, everything except #4, #13 and #36 carries on unchanged on the laptop.
+When the drives arrive (around Christmas): pool (#46), then drive detection, add-drive flow and health alerts (#47 to #49), then the Z240 stack (#13) and the Cebu smoke test (#4). Onboarding the band (#20) comes after that.
+
+Cut lines if it slips: the waveform (plain `<audio>` is enough) and SSE (polling works).

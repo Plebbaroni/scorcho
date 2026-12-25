@@ -16,7 +16,7 @@ Scorcho is a self-hosted place for a small, distributed group of musicians to sh
 - Projects (EP, LP) as ordered tracklists that play through with prefetch, and gapless joins where tracks segue.
 - Private "for your ears only" share links for people outside the group.
 - Masters and metadata survive a dead disk or a dead house.
-- A hand-written FLAC encoder and decoder in Rust for lossless listening, bit-exact against the reference implementation.
+- A from-scratch FLAC encoder and decoder in Rust for lossless listening, bit-exact against the reference implementation.
 
 **Non-goals (v1)**
 
@@ -141,7 +141,7 @@ We write our own FLAC encoder and decoder in Rust instead of shelling out for it
 
 ## Storage and backups
 
-The Z240's disks are the source of truth (until its replacement drives arrive, R2 holds the media instead; see issue #50 and `docs/implementation.md`). Cloudflare R2 holds an off-site, encrypted backup and, from Milestone 5, serves the stream copies so playback no longer depends on home upload bandwidth.
+The Z240's drive pool is the source of truth. Its replacement drives are expected around Christmas; until then only test data exists, on the laptop. Cloudflare R2 holds an off-site, encrypted backup and, from Milestone 5, serves the stream copies so playback no longer depends on home upload bandwidth.
 
 | Data | Primary | Backup | Restore target |
 | --- | --- | --- | --- |
@@ -166,9 +166,9 @@ Adding storage is: plug in a drive, confirm one prompt in the admin page, done. 
 - **Detect:** a udev rule notices a new, unpartitioned drive and records it (model, serial, size) as "pending".
 - **Confirm, never auto-format:** the admin page shows "New 4 TB drive found. Add to pool? This erases it." Only after a click does a small privileged helper run the add and the rebalance, reporting progress. A drive with existing partitions is never touched.
 - **Health:** `smartctl` checks nightly, a weekly `btrfs scrub`, and an alert in the app and by email when a drive degrades or the pool runs in degraded mode. Replacing a drive is the same flow with "replace" instead of "add".
-- **App side:** all file access goes through one storage interface (the `object_store` crate: local filesystem now, R2 later) keyed by content hash. Disks, pools and mount points are invisible to the application code.
+- **App side:** all file access goes through one storage interface (`MediaStore` in `core`, a thin wrapper over the `object_store` crate: a local folder in development, an in-memory store in tests, the drive pool on the server) keyed by content hash. Disks, pools and mount points are invisible to the application code.
 
-The home server is an HP Z240 (16 GB) running Linux, so the full flow is built. It starts on a single 1 TB drive and becomes a mirror when the second drive is added; see the Implementation tab.
+The home server is an HP Z240 (16 GB) running Linux, so the full flow is built. It starts on a single 1 TB drive and becomes a mirror, by hand, when the second drive is added (#46), and the flow above handles later drives; see the Implementation tab.
 
 ## Access and security
 
@@ -195,8 +195,9 @@ Work started Dec 15 and M0 lands on Dec 17, two weeks later than first planned, 
 
 | Milestone | Dates | Exit criteria |
 | --- | --- | --- |
-| M0 Scaffolding | Thu Dec 17 (one night) | Repo, CI with secret scanning, Axum skeleton and range serving, all on the laptop. The Z240 stack and the Cebu test follow when the server is ready (target Sat Dec 19) |
-| M1 Upload, transcode | Dec 18 – Jan 4 (holiday Dec 24–28) | Upload to playable in under a minute; dedupe by SHA-256; worker with leases and retries; CI green; media in R2 until the drives arrive; WAL-G backups running |
+| M0 Scaffolding | Thu Dec 17 (one night) | Repo, CI with secret scanning, Axum skeleton and range serving, all on the laptop. The Z240 stack and the Cebu test moved to the Drives milestone |
+| M1 Upload, transcode | Dec 18 – Jan 4 (holiday Dec 24–28) | Upload to playable in under a minute; dedupe by SHA-256; worker with leases and retries; CI green; all media through `MediaStore`; `just seed` provides realistic test data |
+| Drives | On arrival (expected around Christmas) | Pool built; add-drive flow and health alerts working; Z240 stack deployed; Cebu smoke test passed. Onboarding the band waits for this |
 | M2 Player, comments, tree | Jan 5–13 | Timestamped comments per version; branch from any version; tree view; collaborators onboarded |
 | M3 FLAC codec | Jan 14–25 | Own encoder and decoder pass the round-trip and cross-check suites; worker produces a FLAC copy; hi-fi toggle in the player |
 | M4 Tracklists, playback | Jan 26 – Feb 3 | Ordered tracklists with lock; two-slot prefetch; gapless joins verified in Chrome, Firefox and Safari |
@@ -227,7 +228,7 @@ Claude Code writes most first drafts; I own the design, review every diff, and n
 - A `CLAUDE.md` in the repo holds conventions (error handling with `thiserror`/`anyhow`, no `unwrap` in handlers, logging with `tracing`) so agent output stays consistent.
 - Decisions go in short ADRs (`docs/adr/`), so the reasoning behind the design is mine and is written down.
 
-**The codec is mine.** I write the FLAC encoder and decoder by hand. Claude Code may write test harnesses, fixtures and benchmarks for it and review my code, but not the codec itself: it's the part of the project I want to understand completely.
+**The codec is held to the spec.** Claude Code writes the codec like the rest of the system, but every codec PR must pass the round-trip and cross-check suites against the reference `flac` tools, cite the RFC 9639 section behind each format decision, and explain its maths clearly enough for me to defend it in a review (ADR-0004).
 
 **Trade-offs worth being able to defend**: why range requests instead of HLS, why content addressing, why a Postgres job queue instead of a message broker, and the trade-offs in the gapless design.
 
