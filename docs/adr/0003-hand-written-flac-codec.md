@@ -1,6 +1,6 @@
 # ADR-0003: Hand-write the FLAC encoder and decoder
 
-- Status: accepted 
+- Status: superseded by ADR-0004
 - Date: 2026-12-17
 
 ## Context
