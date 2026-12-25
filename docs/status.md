@@ -6,19 +6,15 @@ _Last updated: 2026-12-26._
 
 ## Right now
 
-- **Done:** #1 repo scaffold (merged), #2 Axum skeleton (reviewed; on branch `issue-2-axum-skeleton`, not yet merged to `main`).
-- **Loose ends:**
-  - Branch `issue-2-axum-skeleton` holds #2 plus uncommitted doc changes (drives restructure, codec unrestricted, this file). Commit the docs separately, open the #2 PR, merge.
-  - Branch `add-researcher-agent` adds `.claude/agents/researcher.md`; not merged yet.
-  - Local `main` is behind `origin/main`; run `git switch main && git pull` before starting new branches.
-  - Remove the codec deny rule from `.claude/settings.json` and the codec lines in `.claude/agents/issue-worker.md` and `test-writer.md` (see ADR-0004), if not done yet.
-- **Waiting on hardware:** replacement drives for the Z240, expected around Christmas. Everything in the Drives milestone waits for them.
+- **Done:** #1 repo scaffold, #2 Axum skeleton (both merged to `main`).
+- **Loose ends:** `docs/design.md`, `docs/implementation.md`, `docs/issues.md` and `docs/specs/M0.md` still describe the drives as not here yet; reword them when the Drives milestone starts.
+- **Hardware:** the replacement drives for the Z240 have arrived, so the Drives milestone can start. The pool (#46) isn't built yet.
 
 ## Next up
 
 1. #3 range-request serving (finishes M0), #5 ADRs.
 2. M1 in order: #6 migrations (by hand), #45 `MediaStore`, #12 auth, #54 `just seed`, #22 WAV parser, #7 and #8 uploads, #9 and #10 worker, #11 SSE.
-3. When the drives arrive: #46 pool, #47 to #49 drive flows and health, #13 Z240 stack, #4 Cebu smoke test. Then onboard the band (#20).
+3. Drives milestone, can start now: #52 diagnose the dead HDD, #46 pool, #47 to #49 drive flows and health, #13 Z240 stack, #4 Cebu smoke test (also needs #3 and #54). Then onboard the band (#20).
 
 ## Decision log
 
