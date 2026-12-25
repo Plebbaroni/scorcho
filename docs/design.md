@@ -168,7 +168,7 @@ Adding storage is: plug in a drive, confirm one prompt in the admin page, done. 
 - **Health:** `smartctl` checks nightly, a weekly `btrfs scrub`, and an alert in the app and by email when a drive degrades or the pool runs in degraded mode. Replacing a drive is the same flow with "replace" instead of "add".
 - **App side:** all file access goes through one storage interface (`MediaStore` in `core`, a thin wrapper over the `object_store` crate: a local folder in development, an in-memory store in tests, the drive pool on the server) keyed by content hash. Disks, pools and mount points are invisible to the application code.
 
-The home server is an HP Z240 (16 GB) running Linux, so the full flow is built. It starts on a single 1 TB drive and becomes a mirror when the second drive is added; see the Implementation tab.
+The home server is an HP Z240 (16 GB) running Linux, so the full flow is built. It starts on a single 1 TB drive and becomes a mirror, by hand, when the second drive is added (#46), and the flow above handles later drives; see the Implementation tab.
 
 ## Access and security
 
